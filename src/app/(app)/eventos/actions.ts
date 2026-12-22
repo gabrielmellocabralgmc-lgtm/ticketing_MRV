@@ -5,6 +5,7 @@ import { falha, type Resultado } from "@/lib/erros";
 import { deInputLocal } from "@/lib/formato";
 import { exigirStaff } from "@/lib/sessao";
 import { supabaseServidor } from "@/lib/supabase/server";
+import { separarEmails } from "@/lib/rotinas";
 
 /** Título sempre automático: "Galo × Adversário" (jogo) ou o nome do show. */
 function tituloEvento(tipo: string, adversario: string | null, atracao: string | null) {
@@ -21,6 +22,7 @@ function aberturaPortoes(tipo: string, inicio: string | null, horaShow: string) 
 }
 
 function dadosEvento(form: FormData) {
+  const cc = separarEmails(String(form.get("emails_cc") ?? ""));
   const tipo = String(form.get("tipo") ?? "jogo");
   const adversario = String(form.get("adversario") ?? "").trim() || null;
   const atracao = String(form.get("atracao") ?? "").trim() || null;
@@ -45,6 +47,8 @@ function dadosEvento(form: FormData) {
     exige_facial: form.get("exige_facial") === "on",
     tem_camarote: form.get("tem_camarote") === "on",
     permite_link: form.get("permite_link") === "on",
+    emails_cc: cc.validos,
+    cc_invalidos: cc.invalidos,
   };
 }
 
@@ -55,15 +59,17 @@ export async function criarEvento(_: unknown, form: FormData): Promise<Resultado
   if (cotasTexto) {
     try { cotas = JSON.parse(cotasTexto); } catch { return { ok: false, erro: "Cotas personalizadas inválidas." }; }
   }
-  const p = { ...dadosEvento(form), status: String(form.get("status") ?? "rascunho"), duplicar_de: String(form.get("duplicar_de") ?? "") || null, ...(cotas ? { cotas } : {}) };
+  const { cc_invalidos, ...dados } = dadosEvento(form);
+  if (cc_invalidos.length) return { ok: false, erro: `E-mail em cópia inválido: ${cc_invalidos.join(", ")}` };
+  const p = { ...dados, status: String(form.get("status") ?? "rascunho"), duplicar_de: String(form.get("duplicar_de") ?? "") || null, ...(cotas ? { cotas } : {}) };
   if (!p.titulo || !p.inicio) return { ok: false, erro: "Informe o adversário (ou o nome do show) e a data." };
   const supabase = await supabaseServidor();
   const { data, error } = await supabase.rpc("criar_evento", { p });
   if (error) return falha(error);
   // colunas que o criar_evento não conhece
-  if (p.resgate_unico || p.orientacoes_convidado || Object.keys(p.nomes_setores).length || !p.permite_link) {
+  if (p.resgate_unico || p.orientacoes_convidado || Object.keys(p.nomes_setores).length || !p.permite_link || p.emails_cc.length) {
     const { error: e2 } = await supabase.from("eventos")
-      .update({ resgate_unico: p.resgate_unico, orientacoes_convidado: p.orientacoes_convidado, nomes_setores: p.nomes_setores, permite_link: p.permite_link })
+      .update({ resgate_unico: p.resgate_unico, orientacoes_convidado: p.orientacoes_convidado, nomes_setores: p.nomes_setores, permite_link: p.permite_link, emails_cc: p.emails_cc })
       .eq("id", data as string);
     if (e2) return falha(e2);
   }
@@ -72,8 +78,9 @@ export async function criarEvento(_: unknown, form: FormData): Promise<Resultado
 
 export async function atualizarEvento(id: string, _: unknown, form: FormData): Promise<Resultado> {
   await exigirStaff();
-  const p = dadosEvento(form);
+  const { cc_invalidos, ...p } = dadosEvento(form);
   if (!p.titulo || !p.inicio) return { ok: false, erro: "Informe o adversário (ou o nome do show) e a data." };
+  if (cc_invalidos.length) return { ok: false, erro: `E-mail em cópia inválido: ${cc_invalidos.join(", ")}` };
   const campos: Partial<typeof p> = { ...p };
   delete campos.tipo; // o tipo não muda depois de criado
   delete campos.tem_camarote; // não é coluna: liga/desliga o setor camarote (abaixo)

@@ -10,6 +10,7 @@ import { canalEmail } from "@/lib/mensagens/email";
 import { htmlEmail, preencher } from "@/lib/mensagens/modelos";
 import { supabaseServico } from "@/lib/supabase/server";
 import { rotuloSetor, type NomesSetores, type Setor, type StatusIngresso } from "@/lib/tipos";
+import { ccPara, rotinaDe, type Rotina } from "@/lib/rotinas";
 
 export type Vars = Record<string, string | number | null | undefined>;
 
@@ -32,19 +33,33 @@ export interface ResultadoEnvio {
 
 export const envioReal = () => !!process.env.RESEND_API_KEY;
 
+/** Configuração das rotinas (Configurações › Rotinas de e-mail). Sem a tabela, valem os padrões. */
+export async function carregarRotinas(): Promise<Map<string, Rotina>> {
+  const { data, error } = await (await supabaseServico()).from("rotinas_email").select("chave, nome, quando, automatico, ativo, horas, leva_cc, ordem");
+  if (error) return new Map();
+  return new Map(((data ?? []) as Rotina[]).map((r) => [r.chave, r]));
+}
+
 /** E-mails que o convidado recebe: levam a capa do evento, quando houver. */
 /** E-mails dos gestores das áreas: levam o mapa do evento, quando houver. */
 const PARA_GESTOR = new Set(["convocacao_area", "lembrete_area"]);
 const PARA_CONVIDADO = new Set(["convite_convidado", "galo_id", "ingresso_enviado", "lembrete_facial", "ingresso_digital", "ingresso_resgate", "lembrete_resgate"]);
 
-export async function enviarModelo(itens: ItemEnvio[], opcoes: { autor?: string | null; modelo?: { assunto: string; corpo: string }; anexos?: { nome: string; base64: string }[] } = {}): Promise<ResultadoEnvio> {
+export async function enviarModelo(itens: ItemEnvio[], opcoes: {
+  autor?: string | null; modelo?: { assunto: string; corpo: string }; anexos?: { nome: string; base64: string }[];
+  /** Testes ("só para mim"): nunca levam o CC do evento. */
+  semCc?: boolean;
+} = {}): Promise<ResultadoEnvio> {
   const res: ResultadoEnvio = { enviados: 0, simulados: 0, falhas: 0, erros: [] };
   if (!itens.length) return res;
   const sb = await supabaseServico();
   // shows usam "<chave>_show" quando esse modelo existe
   const evIds = [...new Set(itens.map((i) => i.evento_id).filter(Boolean))] as string[];
-  const { data: tiposEv } = evIds.length ? await sb.from("eventos").select("id, tipo").in("id", evIds) : { data: [] };
+  const { data: tiposEv } = evIds.length ? await sb.from("eventos").select("id, tipo, emails_cc").in("id", evIds) : { data: [] };
   const ehShow = new Set(((tiposEv ?? []) as { id: string; tipo: string }[]).filter((e) => e.tipo === "show").map((e) => e.id));
+  // CC do evento: só nos e-mails marcados "leva o CC do evento" em Configurações › Rotinas de e-mail
+  const ccEvento = new Map(((tiposEv ?? []) as { id: string; emails_cc?: string[] | null }[]).map((e) => [e.id, e.emails_cc ?? []]));
+  const rotinas = !opcoes.modelo && !opcoes.semCc && [...ccEvento.values()].some((c) => c.length) ? await carregarRotinas() : new Map<string, Rotina>();
   const tipos = [...new Set(itens.flatMap((i) => [i.tipo, `${i.tipo}_show`]))];
   const { data: modelos } = await sb.from("modelos_email").select("chave, assunto, corpo").in("chave", tipos);
   const porChave = new Map((modelos ?? []).map((m) => [m.chave as string, m as { assunto: string; corpo: string }]));
@@ -59,6 +74,7 @@ export async function enviarModelo(itens: ItemEnvio[], opcoes: { autor?: string 
     if (!modelo) { res.falhas++; res.erros.push(`Modelo ${item.tipo} não encontrado`); continue; }
     const assunto = preencher(modelo.assunto, item.vars);
     const texto = preencher(modelo.corpo, item.vars);
+    const cc = item.evento_id && !opcoes.modelo && !opcoes.semCc && rotinaDe(rotinas, item.tipo).leva_cc ? ccPara(ccEvento.get(item.evento_id) ?? [], item.para.email) : [];
     let status: "enviado" | "simulado" | "falhou" = "simulado";
     let erro: string | null = null;
     // endereços de teste (@*.invalid / @exemplo.com) nunca saem de verdade: só ficam na caixa de saída
@@ -75,7 +91,7 @@ export async function enviarModelo(itens: ItemEnvio[], opcoes: { autor?: string 
         capaUrl: capa ? `${siteUrl()}${capa}` : undefined, mapaUrl: mapa ? `${siteUrl()}${mapa}` : undefined,
         duvida: { url: duvidaUrl },
       });
-      const r = await canal.enviar({ para: { nome: item.para.nome ?? "", email: item.para.email }, assunto, texto, html, anexos: opcoes.anexos });
+      const r = await canal.enviar({ para: { nome: item.para.nome ?? "", email: item.para.email }, cc, assunto, texto, html, anexos: opcoes.anexos });
       status = r.ok ? "enviado" : "falhou";
       erro = r.ok ? null : r.erro ?? "erro";
     }
@@ -84,7 +100,7 @@ export async function enviarModelo(itens: ItemEnvio[], opcoes: { autor?: string 
     else { res.falhas++; res.erros.push(`${item.para.email}: ${erro}`); }
     await sb.from("envios").insert({
       tipo: item.tipo, evento_id: item.evento_id ?? null, area_id: item.area_id ?? null, ingresso_id: item.ingresso_id ?? null,
-      para_nome: item.para.nome ?? null, para_email: item.para.email, assunto, corpo: texto, status, erro, criado_por: opcoes.autor ?? null,
+      para_nome: item.para.nome ?? null, para_email: item.para.email, cc: cc.length ? cc : null, assunto, corpo: texto, status, erro, criado_por: opcoes.autor ?? null,
     });
   }
   return res;
@@ -304,13 +320,16 @@ export function itensArea(tipo: "convocacao_area" | "lembrete_area", ev: EventoV
 export async function executarLembretes(): Promise<{ areas: ResultadoEnvio; facial: ResultadoEnvio; operacao: ResultadoEnvio }> {
   const sb = await supabaseServico();
   const agora = Date.now();
-  const { data: cfg } = await sb.from("config").select("valor").eq("chave", "lembrete_area_horas").maybeSingle();
-  const horas = Number(cfg?.valor ?? 24);
+  const rotinas = await carregarRotinas();
+  const rArea = rotinaDe(rotinas, "lembrete_area");
+  const rFacial = rotinaDe(rotinas, "lembrete_facial");
+  const rOperacao = rotinaDe(rotinas, "operacao_lista");
+  const horas = rArea.horas ?? 24;
   const { data: evs } = await sb.from("eventos").select("id, titulo, inicio, abertura_portoes, prazo_solicitacao, prazo_validacao, exige_facial, tipo, ingressos_digitais, resgate_unico, orientacoes_convidado, nomes_setores, status").in("status", ["aberto", "fechado"]);
   const eventos = (evs ?? []) as (EventoVars & { status: string })[];
 
   const itensAreas: ItemEnvio[] = [];
-  for (const ev of eventos.filter((e) => e.status === "aberto" && e.prazo_solicitacao)) {
+  for (const ev of eventos.filter((e) => rArea.ativo && e.status === "aberto" && e.prazo_solicitacao)) {
     const prazo = new Date(ev.prazo_solicitacao!).getTime();
     if (prazo < agora || prazo - agora > horas * 3600e3) continue;
     for (const a of await areasParaConvocar(ev.id)) {
@@ -322,7 +341,7 @@ export async function executarLembretes(): Promise<{ areas: ResultadoEnvio; faci
   }
 
   const itensFacial: ItemEnvio[] = [];
-  const proximos = eventos.filter((e) => { const d = new Date(e.inicio).getTime() - agora; return e.exige_facial !== false && d > 0 && d <= 2.5 * 24 * 3600e3; });
+  const proximos = eventos.filter((e) => { const d = new Date(e.inicio).getTime() - agora; return rFacial.ativo && e.exige_facial !== false && d > 0 && d <= (rFacial.horas ?? 60) * 3600e3; });
   if (proximos.length) {
     const { data: ings } = await sb.from("v_ingressos").select("id, evento_id, setor, status, nome, email, token")
       .in("evento_id", proximos.map((e) => e.id)).in("status", ["aprovado", "facial_pendente"]);
@@ -342,7 +361,7 @@ export async function executarLembretes(): Promise<{ areas: ResultadoEnvio; faci
   }
   // operação do camarote: lista dos confirmados, uma vez, depois que as solicitações fecham
   const operacao: ResultadoEnvio = { enviados: 0, simulados: 0, falhas: 0, erros: [] };
-  for (const ev of eventos.filter((e) => new Date(e.inicio).getTime() > agora && (e.status === "fechado" || (e.prazo_solicitacao && new Date(e.prazo_solicitacao).getTime() < agora)))) {
+  for (const ev of eventos.filter((e) => rOperacao.ativo && new Date(e.inicio).getTime() > agora && (e.status === "fechado" || (e.prazo_solicitacao && new Date(e.prazo_solicitacao).getTime() < agora)))) {
     const { data: ja } = await sb.from("envios").select("id").eq("evento_id", ev.id).eq("tipo", "operacao_lista").limit(1);
     if (ja?.length) continue;
     const r = await avisarOperacaoLista(ev.id);
@@ -594,14 +613,18 @@ export async function executarResumoMarketing(agora = Date.now()): Promise<Resul
     .select("id, titulo, inicio, abertura_portoes, prazo_solicitacao, prazo_validacao, exige_facial, tipo, ingressos_digitais, resgate_unico, orientacoes_convidado, nomes_setores, status, visivel")
     .in("status", ["aberto", "fechado"])
     .gt("inicio", new Date(agora).toISOString())
-    .lte("inicio", new Date(agora + 36 * 3600e3).toISOString());
+    .lte("inicio", new Date(agora + 30 * 24 * 3600e3).toISOString());
   const eventos = ((evs ?? []) as (EventoVars & { status: string; visivel?: boolean })[]).filter((e) => e.visivel !== false);
+  const rotinas = await carregarRotinas();
+  const r1 = rotinaDe(rotinas, "resumo_marketing");
+  const r2 = rotinaDe(rotinas, "resumo_marketing_final");
+  const cfg = { horas: r1.horas, ativo: r1.ativo, horasFinal: r2.horas, ativoFinal: r2.ativo };
   if (!eventos.length) return total;
   const para = await perfisPorPapel(["marketing"]);
   if (!para.length) return total;
   for (const ev of eventos) {
     const { data: ja } = await sb.from("envios").select("tipo").eq("evento_id", ev.id).in("tipo", ["resumo_marketing", "resumo_marketing_final"]).neq("status", "falhou");
-    const etapa = etapaResumoMarketing(ev.inicio, agora, new Set(((ja ?? []) as { tipo: string }[]).map((x) => x.tipo)));
+    const etapa = etapaResumoMarketing(ev.inicio, agora, new Set(((ja ?? []) as { tipo: string }[]).map((x) => x.tipo)), cfg);
     if (!etapa) continue;
     const r = await enviarResumoMarketing(ev, etapa, para);
     total.eventos++;
@@ -615,23 +638,84 @@ export async function executarLembreteAdmins(agora = Date.now()): Promise<Result
   const { deveLembrarAdmins } = await import("@/lib/resumo-marketing");
   const sb = await supabaseServico();
   const total: ResultadoEnvio & { eventos: number } = { enviados: 0, simulados: 0, falhas: 0, erros: [], eventos: 0 };
+  const rotina = rotinaDe(await carregarRotinas(), "lembrete_admin");
+  if (!rotina.ativo) return total;
+  const horas = rotina.horas ?? 48;
   const { data: evs } = await sb.from("eventos")
     .select("id, titulo, inicio, abertura_portoes, prazo_solicitacao, prazo_validacao, exige_facial, tipo, ingressos_digitais, resgate_unico, orientacoes_convidado, nomes_setores, status")
     .in("status", ["aberto", "fechado"])
     .gt("inicio", new Date(agora).toISOString())
-    .lte("inicio", new Date(agora + 48 * 3600e3).toISOString());
+    .lte("inicio", new Date(agora + horas * 3600e3).toISOString());
   const eventos = (evs ?? []) as EventoVars[];
   if (!eventos.length) return total;
   const para = await perfisPorPapel(["admin"]);
   if (!para.length) return total;
   for (const ev of eventos) {
     const { data: ja } = await sb.from("envios").select("id").eq("evento_id", ev.id).eq("tipo", "lembrete_admin").neq("status", "falhou").limit(1);
-    if (!deveLembrarAdmins(ev.inicio, agora, !!ja?.length)) continue;
+    if (!deveLembrarAdmins(ev.inicio, agora, !!ja?.length, horas)) continue;
     const r = await enviarResumoMarketing(ev, "lembrete_admin", para, `${siteUrl()}/eventos/${ev.id}`);
     total.eventos++;
     total.enviados += r.enviados; total.simulados += r.simulados; total.falhas += r.falhas; total.erros.push(...r.erros);
   }
   return total;
+}
+
+// ---------------------------------------------------------------- lembretes da equipe (credencial, catering…)
+export interface LembreteEquipe {
+  id: string; titulo: string; texto: string; horas_antes: number; para: string[];
+  tipo_evento: "todos" | "jogo" | "show"; so_com_camarote: boolean; ativo: boolean; ordem: number;
+}
+
+/** Caixa que recebe os lembretes da equipe quando o lembrete não diz para quem. */
+export const caixaIngressos = () => process.env.EMAIL_OPERACIONAL || process.env.EMAIL_RESPONDER_PARA || "ingresso.mrv@weareact3.com";
+
+/**
+ * Lembretes livres da equipe (Configurações › Rotinas de e-mail): cada um sai uma vez por evento,
+ * a partir de X horas antes do início. Tipo no registro de envios: "lembrete_equipe:<id>".
+ */
+export async function executarLembretesEquipe(agora = Date.now()): Promise<ResultadoEnvio & { lembretes: number }> {
+  const { deveMandarLembrete } = await import("@/lib/rotinas");
+  const sb = await supabaseServico();
+  const total: ResultadoEnvio & { lembretes: number } = { enviados: 0, simulados: 0, falhas: 0, erros: [], lembretes: 0 };
+  const { data: lems, error } = await sb.from("lembretes_equipe").select("*").eq("ativo", true).order("ordem");
+  if (error || !lems?.length) return total;
+  const lembretes = lems as LembreteEquipe[];
+  const maxHoras = Math.max(...lembretes.map((l) => l.horas_antes));
+  const { data: evs } = await sb.from("eventos")
+    .select("id, titulo, inicio, abertura_portoes, prazo_solicitacao, prazo_validacao, exige_facial, tipo, ingressos_digitais, resgate_unico, orientacoes_convidado, nomes_setores, status")
+    .in("status", ["aberto", "fechado"])
+    .gt("inicio", new Date(agora).toISOString())
+    .lte("inicio", new Date(agora + maxHoras * 3600e3).toISOString());
+  const eventos = (evs ?? []) as EventoVars[];
+  if (!eventos.length) return total;
+  const { data: cams } = await sb.from("evento_setores").select("evento_id").eq("setor", "camarote").in("evento_id", eventos.map((e) => e.id));
+  const comCamarote = new Set(((cams ?? []) as { evento_id: string }[]).map((c) => c.evento_id));
+  const { data: envs } = await sb.from("envios").select("evento_id, tipo").in("tipo", lembretes.map((l) => `lembrete_equipe:${l.id}`)).neq("status", "falhou")
+    .in("evento_id", eventos.map((e) => e.id));
+  const ja = new Set(((envs ?? []) as { evento_id: string; tipo: string }[]).map((e) => `${e.evento_id}|${e.tipo}`));
+  for (const ev of eventos) {
+    for (const l of lembretes) {
+      const tipo = `lembrete_equipe:${l.id}`;
+      if (l.tipo_evento !== "todos" && l.tipo_evento !== ev.tipo) continue;
+      if (l.so_com_camarote && !comCamarote.has(ev.id)) continue;
+      if (!deveMandarLembrete(ev.inicio, agora, l.horas_antes, ja.has(`${ev.id}|${tipo}`))) continue;
+      const r = await enviarLembreteEquipe(l, ev);
+      total.lembretes++;
+      total.enviados += r.enviados; total.simulados += r.simulados; total.falhas += r.falhas; total.erros.push(...r.erros);
+    }
+  }
+  return total;
+}
+
+/** Manda um lembrete da equipe para um evento (também usado pelo botão "Enviar teste"). */
+export async function enviarLembreteEquipe(l: Pick<LembreteEquipe, "id" | "titulo" | "texto" | "para">, ev: EventoVars, opcoes: { autor?: string | null; teste?: boolean } = {}): Promise<ResultadoEnvio> {
+  const destinos = (l.para.length ? l.para : [caixaIngressos()]).map((email) => ({ nome: "Equipe de ingressos", email }));
+  const vars: Vars = { ...varsEvento(ev), nome: "equipe" };
+  const assunto = `${opcoes.teste ? "[TESTE] " : ""}${l.titulo} · {{jogo}} ({{quando}})`;
+  return enviarModelo(destinos.map((p) => ({
+    tipo: opcoes.teste ? "teste" : `lembrete_equipe:${l.id}`, para: p, evento_id: opcoes.teste ? null : ev.id, vars,
+    botao: { rotulo: "Abrir o evento", url: `${siteUrl()}/eventos/${ev.id}` },
+  })), { autor: opcoes.autor, modelo: { assunto, corpo: l.texto } });
 }
 
 /** Resumo com os números do jogo (Marketing 36h/24h e lembrete dos Admins 48h). */

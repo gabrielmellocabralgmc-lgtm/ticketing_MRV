@@ -158,6 +158,9 @@ export function FormEvento({ acao, evento, anteriores, padrao, areas = [], temCa
       <Campo rotulo="Orientações para o convidado (opcional)" dica="Uma por linha. Aparecem na página pessoal e no e-mail do ingresso. Ex.: classificação etária, documentos.">
         <AreaTexto name="orientacoes_convidado" rows={3} defaultValue={evento?.orientacoes_convidado ?? ""} />
       </Campo>
+      <Campo rotulo="E-mails em cópia (CC)" dica="Quem vai em cópia nos e-mails de convite deste evento (convocação das áreas e ondas do camarote). Vários separados por vírgula ou um por linha. Quais e-mails levam o CC: Configurações › Rotinas de e-mail.">
+        <AreaTexto name="emails_cc" rows={2} defaultValue={(evento?.emails_cc ?? []).join(", ")} placeholder="diretor@mrv.com.br, marketing@mrv.com.br" />
+      </Campo>
       <Campo rotulo="Observações internas">
         <AreaTexto name="observacoes" rows={2} defaultValue={evento?.observacoes ?? ""} />
       </Campo>

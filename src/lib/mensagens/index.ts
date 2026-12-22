@@ -6,6 +6,8 @@ import { rotuloSetor, type NomesSetores, type Setor } from "@/lib/tipos";
 
 export interface Mensagem {
   para: { nome: string; celular?: string | null; email?: string | null };
+  /** Em cópia (só no e-mail). */
+  cc?: string[];
   assunto: string;
   texto: string;
   html?: string;

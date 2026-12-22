@@ -50,7 +50,7 @@ export async function enviarConvocacao(evento: string, areas: string[], soParaMi
     ? itensArea("convocacao_area", ev, { ...escolhidas[0], responsaveis: [{ nome: s.nome, email: s.email }] }).map((i) => ({ ...i, area_id: null }))
     : escolhidas.flatMap((a) => itensArea("convocacao_area", ev, a));
   const semResponsavel = escolhidas.filter((a) => !a.responsaveis.length).map((a) => a.area_nome);
-  const r = await enviarModelo(itens, { autor: s.userId, anexos: anexo ? [anexo] : undefined });
+  const r = await enviarModelo(itens, { autor: s.userId, anexos: anexo ? [anexo] : undefined, semCc: soParaMim });
   revalidatePath(`/eventos/${evento}`);
   if (r.falhas) return { ok: false, erro: `${resumoEnvio(r)}: ${r.erros.join("; ")}` };
   return {

@@ -8,6 +8,7 @@ const ITENS = [
   { href: "/admin/areas", titulo: "Áreas e responsáveis", texto: "Áreas, centros de custo e quem responde por cada uma." },
   { href: "/admin/usuarios", titulo: "Usuários", texto: "Perfis de acesso: Admin, Marketing, responsáveis e operação." },
   { href: "/admin/emails", titulo: "E-mails", texto: "Textos enviados às áreas e aos convidados, e a caixa de saída." },
+  { href: "/admin/rotinas", titulo: "Rotinas de e-mail", texto: "Quando cada e-mail sai, quem vai em cópia (CC) e os lembretes da equipe (credencial, catering…)." },
   { href: "/admin/aparencia", titulo: "Aparência", texto: "Logo da MRV, foto do login e escudo do Atlético." },
   { href: "/admin/operacao", titulo: "Check-list do camarote", texto: "Itens dos check-lists (antes e depois do jogo) e bebidas controladas." },
   { href: "/admin/importar", titulo: "Importar", texto: "Planilha de controle antiga e respostas do Microsoft Forms." },

@@ -11,18 +11,24 @@ const HORA = 3600e3;
  * na primeira rodada depois da marca. Se a de 36h foi perdida (evento criado em cima da hora,
  * rotina parada), não é mandada atrasada: a final das 24h já cobre.
  */
-export function etapaResumoMarketing(inicio: string, agora: number, jaEnviados: Set<string>): EtapaResumo | null {
+export function etapaResumoMarketing(
+  inicio: string, agora: number, jaEnviados: Set<string>,
+  cfg: { horas: number | null; ativo: boolean; horasFinal: number | null; ativoFinal: boolean } = { horas: 36, ativo: true, horasFinal: 24, ativoFinal: true },
+): EtapaResumo | null {
   const falta = new Date(inicio).getTime() - agora;
   if (falta <= 0) return null;
-  if (falta <= 24 * HORA) return jaEnviados.has("resumo_marketing_final") ? null : "resumo_marketing_final";
-  if (falta <= 36 * HORA) return jaEnviados.has("resumo_marketing") || jaEnviados.has("resumo_marketing_final") ? null : "resumo_marketing";
+  const hFinal = (cfg.horasFinal ?? 24) * HORA;
+  const h = (cfg.horas ?? 36) * HORA;
+  if (cfg.ativoFinal && falta <= hFinal) return jaEnviados.has("resumo_marketing_final") ? null : "resumo_marketing_final";
+  if (cfg.ativo && falta <= h && falta > (cfg.ativoFinal ? hFinal : 0))
+    return jaEnviados.has("resumo_marketing") || jaEnviados.has("resumo_marketing_final") ? null : "resumo_marketing";
   return null;
 }
 
-/** Lembrete aos Admins: uma vez, na primeira rodada depois das 48h antes do início. */
-export function deveLembrarAdmins(inicio: string, agora: number, jaEnviado: boolean): boolean {
+/** Lembrete aos Admins: uma vez, na primeira rodada depois das X horas (padrão 48) antes do início. */
+export function deveLembrarAdmins(inicio: string, agora: number, jaEnviado: boolean, horas = 48): boolean {
   const falta = new Date(inicio).getTime() - agora;
-  return !jaEnviado && falta > 0 && falta <= 48 * HORA;
+  return !jaEnviado && falta > 0 && falta <= horas * HORA;
 }
 
 export interface SetorResumo {

@@ -27,6 +27,8 @@ export interface Evento {
   resgate_unico: boolean;
   /** Orientações extras para o convidado (página pessoal e e-mail do ingresso). */
   orientacoes_convidado: string | null;
+  /** Quem vai em cópia nos e-mails marcados "leva o CC do evento" (Configurações › Rotinas de e-mail). */
+  emails_cc?: string[];
   /** Nome exibido de cada setor neste evento (ex.: { pista: "Cadeira Inferior" }). */
   nomes_setores: Partial<Record<Setor, string>>;
   /** O gestor pode gerar links para o convidado preencher (senão, só ele mesmo preenche). */

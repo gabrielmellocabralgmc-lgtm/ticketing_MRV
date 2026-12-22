@@ -12,7 +12,7 @@ export default async function Emails() {
   const supabase = await supabaseServidor();
   const [{ data: modelos }, { data: envios }, img] = await Promise.all([
     supabase.from("modelos_email").select("chave, nome, descricao, assunto, corpo, atualizado_em").order("chave"),
-    supabase.from("envios").select("id, tipo, para_nome, para_email, assunto, corpo, status, erro, criado_em").order("id", { ascending: false }).limit(300),
+    supabase.from("envios").select("id, tipo, para_nome, para_email, cc, assunto, corpo, status, erro, criado_em").order("id", { ascending: false }).limit(300),
     imagensDisponiveis(),
   ]);
   const ordem = ["convocacao_area", "convocacao_area_show", "lembrete_area", "lembrete_area_show", "camarote_vp", "camarote_diretoria", "camarote_gestor", "operacao_lista", "operacao_relatorio", "resumo_marketing", "resumo_marketing_final", "lembrete_admin", "ingresso_digital", "ingresso_resgate", "lembrete_resgate", "convite_convidado", "convite_convidado_show", "galo_id", "ingresso_enviado", "ingresso_enviado_show", "lembrete_facial"];

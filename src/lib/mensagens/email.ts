@@ -36,6 +36,7 @@ export function canalEmail(opcoes: { apiKey?: string; remetente?: string; respon
         body: JSON.stringify({
           from: remetente,
           to: [m.para.email],
+          ...(m.cc?.length ? { cc: m.cc } : {}),
           subject: m.assunto,
           text: m.texto,
           html: m.html ?? htmlDoTexto(m),

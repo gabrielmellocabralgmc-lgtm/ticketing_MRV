@@ -7,7 +7,7 @@ import { EXEMPLO, VARIAVEIS, htmlEmail, preencher } from "@/lib/mensagens/modelo
 import { salvarModelo, testarModelo } from "./actions";
 
 export interface Modelo { chave: string; nome: string; descricao: string; assunto: string; corpo: string; atualizado_em: string }
-export interface Envio { id: number; tipo: string; para_nome: string | null; para_email: string; assunto: string; corpo: string; status: string; erro: string | null; criado_em: string }
+export interface Envio { id: number; tipo: string; para_nome: string | null; para_email: string; cc?: string[] | null; assunto: string; corpo: string; status: string; erro: string | null; criado_em: string }
 
 export function EditorEmails({ modelos, envios, logoUrl, envioReal }: { modelos: Modelo[]; envios: Envio[]; logoUrl?: string; envioReal: boolean }) {
   const [aba, setAba] = useState<"modelos" | "saida">("modelos");
@@ -87,7 +87,7 @@ export function EditorEmails({ modelos, envios, logoUrl, envioReal }: { modelos:
               {envios.map((e) => (
                 <tr key={e.id} className="cursor-pointer border-t border-[#edeeed] hover:bg-mrv-50/50" onClick={() => setAberto(e)}>
                   <td className="px-4 py-2 whitespace-nowrap">{dataHora(e.criado_em)}</td>
-                  <td className="px-4 py-2">{e.para_nome ?? ""} <span className="text-cinza">{e.para_email}</span></td>
+                  <td className="px-4 py-2">{e.para_nome ?? ""} <span className="text-cinza">{e.para_email}</span>{e.cc?.length ? <span className="block text-xs text-cinza">cc: {e.cc.join(", ")}</span> : null}</td>
                   <td className="px-4 py-2">{e.assunto}</td>
                   <td className="px-4 py-2 text-xs">{modelos.find((x) => x.chave === e.tipo)?.nome ?? e.tipo}</td>
                   <td className="px-4 py-2"><Selo tom={e.status === "enviado" ? "verde" : e.status === "simulado" ? "azul" : "vermelho"}>{e.status}</Selo>{e.erro && <div className="text-xs text-red-700">{e.erro}</div>}</td>
@@ -102,7 +102,7 @@ export function EditorEmails({ modelos, envios, logoUrl, envioReal }: { modelos:
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="E-mail enviado">
           <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white">
             <div className="flex items-start justify-between gap-3 border-b border-borda p-4 text-sm">
-              <div><div><span className="text-cinza">Para:</span> {aberto.para_email}</div><div className="font-semibold">{aberto.assunto}</div></div>
+              <div><div><span className="text-cinza">Para:</span> {aberto.para_email}</div>{aberto.cc?.length ? <div><span className="text-cinza">Cc:</span> {aberto.cc.join(", ")}</div> : null}<div className="font-semibold">{aberto.assunto}</div></div>
               <Botao variante="fantasma" onClick={() => setAberto(null)}>Fechar</Botao>
             </div>
             <iframe title="E-mail" srcDoc={htmlEmail(aberto.corpo, { logoUrl })} sandbox="allow-same-origin" className="h-[70vh] w-full" />
