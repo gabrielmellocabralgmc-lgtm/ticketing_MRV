@@ -37,7 +37,7 @@ export async function enviarLink(_: unknown, form: FormData): Promise<Resultado>
   return resposta();
 }
 
-/** Abre a sessão (cookie assinado, 30 dias) e vai para o destino. */
+/** Abre a sessão (cookie assinado, 180 dias, renovados a cada uso) e vai para o destino. */
 async function abrirSessao(uid: string, destino: string): Promise<never> {
   const { assinarSessao, COOKIE_SESSAO, DURACAO_SESSAO_S } = await import("@/lib/auth/sessao-cookie");
   const { cookies } = await import("next/headers");

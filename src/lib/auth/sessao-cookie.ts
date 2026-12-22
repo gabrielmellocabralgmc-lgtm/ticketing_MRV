@@ -1,7 +1,9 @@
 // Sessão própria (sem Supabase Auth): cookie assinado com HMAC-SHA256 usando AUTH_SECRET.
 // Funciona no middleware (edge) e no servidor (Node): só usa Web Crypto.
 export const COOKIE_SESSAO = "mrv_sessao";
-export const DURACAO_SESSAO_S = 30 * 24 * 3600; // 30 dias
+// 180 dias, renovados a cada acesso (ver renovarSessao): quem usa o sistema não precisa entrar de novo.
+// Só pede login quem ficar 6 meses sem abrir, trocar de navegador ou clicar em "Sair".
+export const DURACAO_SESSAO_S = 180 * 24 * 3600;
 
 const enc = new TextEncoder();
 const b64url = (b: ArrayBuffer | Uint8Array) =>
@@ -15,8 +17,8 @@ async function chave() {
 }
 
 /** "uid.expira" + "." + assinatura */
-export async function assinarSessao(uid: string, agora = Date.now()) {
-  const corpo = `${uid}.${Math.floor(agora / 1000) + DURACAO_SESSAO_S}`;
+export async function assinarSessao(uid: string, agora = Date.now(), duracaoS = DURACAO_SESSAO_S) {
+  const corpo = `${uid}.${Math.floor(agora / 1000) + duracaoS}`;
   const sig = await crypto.subtle.sign("HMAC", await chave(), enc.encode(corpo));
   return `${corpo}.${b64url(sig)}`;
 }
@@ -34,4 +36,16 @@ export async function verificarSessao(valor: string | undefined | null, agora = 
   } catch {
     return null;
   }
+}
+
+/**
+ * Sessão deslizante: se o cookie é válido e foi renovado há mais de 1 dia, devolve um novo (mais 180 dias).
+ * Sessões curtas (ex.: "Entrar como", 8 h) nunca são renovadas.
+ */
+export async function renovarSessao(valor: string | undefined | null, agora = Date.now()): Promise<string | null> {
+  const uid = await verificarSessao(valor, agora);
+  if (!uid) return null;
+  const restanteS = Number(valor!.split(".")[1]) - Math.floor(agora / 1000);
+  if (restanteS < 7 * 24 * 3600 || restanteS > DURACAO_SESSAO_S - 24 * 3600) return null;
+  return assinarSessao(uid, agora);
 }

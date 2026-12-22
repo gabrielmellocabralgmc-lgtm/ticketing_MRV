@@ -53,10 +53,10 @@ export async function entrarComo(userId: string) {
   const { data: alvo } = await supabase.from("perfis").select("user_id, ativo, papel").eq("user_id", userId).maybeSingle();
   if (!alvo?.ativo) throw new Error("Usuário inativo ou inexistente.");
   await supabase.rpc("registrar_auditoria", { p_acao: "entrar_como", p_entidade: "perfil", p_entidade_id: userId, p_detalhes: { admin: s.userId } });
-  const { assinarSessao, COOKIE_SESSAO, DURACAO_SESSAO_S } = await import("@/lib/auth/sessao-cookie");
+  const { assinarSessao, COOKIE_SESSAO } = await import("@/lib/auth/sessao-cookie");
   const { cookies } = await import("next/headers");
   const { redirect } = await import("next/navigation");
-  (await cookies()).set(COOKIE_SESSAO, await assinarSessao(userId), {
+  (await cookies()).set(COOKIE_SESSAO, await assinarSessao(userId, Date.now(), 8 * 3600), {
     httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 8 * 3600,
   });
   redirect(alvo.papel === "operacao" ? "/operacao" : "/eventos");
