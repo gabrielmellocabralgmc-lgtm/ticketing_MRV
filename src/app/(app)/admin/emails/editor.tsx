@@ -65,7 +65,7 @@ export function EditorEmails({ modelos, envios, logoUrl, envioReal }: { modelos:
             </div>
             <div className="flex flex-wrap gap-2">
               <Botao disabled={!alterado || pendente} onClick={() => iniciar(async () => { const x = await salvarModelo(m.chave, r.assunto, r.corpo); setRetorno({ ok: x.ok, msg: x.ok ? x.mensagem ?? "" : x.erro }); })}>Salvar</Botao>
-              <Botao variante="secundario" disabled={pendente} onClick={() => iniciar(async () => { const x = await testarModelo(m.chave, r.assunto, r.corpo); setRetorno({ ok: x.ok, msg: x.ok ? x.mensagem ?? "" : x.erro }); })}>Enviar teste para mim</Botao>
+              <Botao variante="secundario" disabled={pendente} onClick={() => iniciar(async () => { const x = await testarModelo(m.chave, r.assunto, r.corpo); setRetorno({ ok: x.ok, msg: x.ok ? x.mensagem ?? "" : x.erro }); })}>Enviar teste para os Admins</Botao>
               {alterado && <Botao variante="fantasma" onClick={() => mudar("corpo", m.corpo) || mudar("assunto", m.assunto)}>Descartar</Botao>}
             </div>
             {retorno && <Aviso tom={retorno.ok ? "ok" : "erro"}>{retorno.msg}</Aviso>}

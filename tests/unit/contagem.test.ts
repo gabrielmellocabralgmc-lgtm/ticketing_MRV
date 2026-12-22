@@ -79,3 +79,15 @@ describe("resumo ao Marketing: 36h e 24h antes do jogo", () => {
     expect(textoSemPedido([])).toContain("Todas as áreas já pediram");
   });
 });
+
+describe("lembrete aos Admins 48h antes", () => {
+  const jogo = "2026-12-05T19:00:00Z";
+  const h = (n: number) => new Date(jogo).getTime() - n * 3600e3;
+  it("sai uma vez a partir das 48h e nunca depois do início", async () => {
+    const { deveLembrarAdmins } = await import("@/lib/resumo-marketing");
+    expect(deveLembrarAdmins(jogo, h(49), false)).toBe(false);
+    expect(deveLembrarAdmins(jogo, h(47.9), false)).toBe(true);
+    expect(deveLembrarAdmins(jogo, h(30), true)).toBe(false);
+    expect(deveLembrarAdmins(jogo, h(-1), false)).toBe(false);
+  });
+});

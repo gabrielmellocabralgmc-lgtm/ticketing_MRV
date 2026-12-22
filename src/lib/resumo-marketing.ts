@@ -19,6 +19,12 @@ export function etapaResumoMarketing(inicio: string, agora: number, jaEnviados: 
   return null;
 }
 
+/** Lembrete aos Admins: uma vez, na primeira rodada depois das 48h antes do início. */
+export function deveLembrarAdmins(inicio: string, agora: number, jaEnviado: boolean): boolean {
+  const falta = new Date(inicio).getTime() - agora;
+  return !jaEnviado && falta > 0 && falta <= 48 * HORA;
+}
+
 export interface SetorResumo {
   rotulo: string;
   c: ContagemSetor;

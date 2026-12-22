@@ -15,11 +15,12 @@ export default async function Emails() {
     supabase.from("envios").select("id, tipo, para_nome, para_email, assunto, corpo, status, erro, criado_em").order("id", { ascending: false }).limit(300),
     imagensDisponiveis(),
   ]);
-  const ordem = ["convocacao_area", "convocacao_area_show", "lembrete_area", "lembrete_area_show", "validacao_pendente", "camarote_vp", "camarote_diretoria", "camarote_gestor", "operacao_lista", "operacao_relatorio", "resumo_marketing", "resumo_marketing_final", "ingresso_digital", "ingresso_resgate", "lembrete_resgate", "convite_convidado", "convite_convidado_show", "galo_id", "ingresso_enviado", "ingresso_enviado_show", "lembrete_facial"];
-  const lista = ((modelos ?? []) as Modelo[]).sort((a, b) => ordem.indexOf(a.chave) - ordem.indexOf(b.chave));
+  const ordem = ["convocacao_area", "convocacao_area_show", "lembrete_area", "lembrete_area_show", "camarote_vp", "camarote_diretoria", "camarote_gestor", "operacao_lista", "operacao_relatorio", "resumo_marketing", "resumo_marketing_final", "lembrete_admin", "ingresso_digital", "ingresso_resgate", "lembrete_resgate", "convite_convidado", "convite_convidado_show", "galo_id", "ingresso_enviado", "ingresso_enviado_show", "lembrete_facial"];
+  // "Lista para validar" saiu das rotinas (dez/2026): o modelo fica no banco, mas não aparece mais
+  const lista = ((modelos ?? []) as Modelo[]).filter((m) => m.chave !== "validacao_pendente").sort((a, b) => ordem.indexOf(a.chave) - ordem.indexOf(b.chave));
   return (
     <>
-      <Titulo voltar={{ href: "/admin", rotulo: "Configurações" }} sub="Textos que o sistema manda às áreas e aos convidados. Remetente: naoresponda@ingressos.weareact3.com.">E-mails</Titulo>
+      <Titulo voltar={{ href: "/admin", rotulo: "Configurações" }} sub={`Textos que o sistema manda às áreas e aos convidados. Quem responder a um e-mail cai na caixa ${process.env.EMAIL_RESPONDER_PARA || process.env.EMAIL_OPERACIONAL || "ingresso.mrv@weareact3.com"}.`}>E-mails</Titulo>
       <EditorEmails modelos={lista} envios={(envios ?? []) as Envio[]} logoUrl={img[CHAVE_LOGO]} envioReal={envioReal()} />
     </>
   );

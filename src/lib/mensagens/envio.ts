@@ -34,7 +34,7 @@ export const envioReal = () => !!process.env.RESEND_API_KEY;
 
 /** E-mails que o convidado recebe: levam a capa do evento, quando houver. */
 /** E-mails dos gestores das áreas: levam o mapa do evento, quando houver. */
-const PARA_GESTOR = new Set(["convocacao_area", "lembrete_area", "validacao_pendente"]);
+const PARA_GESTOR = new Set(["convocacao_area", "lembrete_area"]);
 const PARA_CONVIDADO = new Set(["convite_convidado", "galo_id", "ingresso_enviado", "lembrete_facial", "ingresso_digital", "ingresso_resgate", "lembrete_resgate"]);
 
 export async function enviarModelo(itens: ItemEnvio[], opcoes: { autor?: string | null; modelo?: { assunto: string; corpo: string }; anexos?: { nome: string; base64: string }[] } = {}): Promise<ResultadoEnvio> {
@@ -299,73 +299,9 @@ export function itensArea(tipo: "convocacao_area" | "lembrete_area", ev: EventoV
   }));
 }
 
-// ---------------------------------------------------------------- modo convidado: lista para validar
-const INTERVALO_VALIDACAO_H = 12;
-
-/**
- * Áreas com convidados que preencheram pelo link e aguardam validação: o gestor recebe a lista
- * e o botão "Validar lista". No máximo um e-mail a cada 12 h por área, e só até o prazo.
- */
-export async function avisarValidacaoPendente(evento?: string, area?: string): Promise<ResultadoEnvio> {
-  const sb = await supabaseServico();
-  const agora = Date.now();
-  let q = sb.from("eventos").select("id, titulo, inicio, abertura_portoes, prazo_solicitacao, prazo_validacao, exige_facial, tipo, ingressos_digitais, resgate_unico, orientacoes_convidado, nomes_setores, status").eq("status", "aberto");
-  if (evento) q = q.eq("id", evento);
-  const { data: evs } = await q;
-  const itens: ItemEnvio[] = [];
-  for (const ev of ((evs ?? []) as EventoVars[]).filter((e) => !e.prazo_solicitacao || new Date(e.prazo_solicitacao).getTime() > agora)) {
-    let qi = sb.from("v_ingressos").select("area_id, setor, nome, preenchido_por, criado_em").eq("evento_id", ev.id).eq("status", "solicitado");
-    if (area) qi = qi.eq("area_id", area);
-    const { data: ings } = await qi;
-    const porArea = new Map<string, { setor: Setor; nome: string | null }[]>();
-    for (const i of (ings ?? []) as { area_id: string; setor: Setor; nome: string | null; preenchido_por: string | null }[]) {
-      if (i.preenchido_por !== "convidado") continue;
-      porArea.set(i.area_id, [...(porArea.get(i.area_id) ?? []), i]);
-    }
-    if (!porArea.size) continue;
-    const { data: recentes } = await sb.from("envios").select("area_id").eq("evento_id", ev.id).eq("tipo", "validacao_pendente")
-      .gt("criado_em", new Date(agora - INTERVALO_VALIDACAO_H * 3600e3).toISOString()).in("area_id", [...porArea.keys()]);
-    const jaAvisadas = new Set(((recentes ?? []) as { area_id: string }[]).map((r) => r.area_id));
-    // responsáveis de cada área (também as que só têm convidados no camarote)
-    const { data: resp } = await sb.from("area_responsaveis").select("area_id, areas(nome), perfis(nome, email, ativo)").in("area_id", [...porArea.keys()]);
-    const areasResp = new Map<string, { area_nome: string; responsaveis: { nome: string; email: string }[] }>();
-    for (const r of (resp ?? []) as unknown as { area_id: string; areas: { nome: string } | null; perfis: { nome: string; email: string; ativo: boolean } | null }[]) {
-      const x = areasResp.get(r.area_id) ?? { area_nome: r.areas?.nome ?? "", responsaveis: [] };
-      if (r.perfis?.ativo) x.responsaveis.push({ nome: r.perfis.nome, email: r.perfis.email });
-      areasResp.set(r.area_id, x);
-    }
-    // área Marketing: avisa quem tem o perfil Marketing MRV
-    const { data: areaMkt } = await sb.from("areas").select("id, nome").eq("slug", "marketing").maybeSingle();
-    if (areaMkt && porArea.has(areaMkt.id as string)) {
-      const x = areasResp.get(areaMkt.id as string) ?? { area_nome: areaMkt.nome as string, responsaveis: [] };
-      const { data: perfisMkt } = await sb.from("perfis").select("nome, email").eq("papel", "marketing").eq("ativo", true);
-      for (const p of (perfisMkt ?? []) as { nome: string; email: string }[]) {
-        if (!x.responsaveis.some((r) => r.email.toLowerCase() === p.email.toLowerCase())) x.responsaveis.push(p);
-      }
-      areasResp.set(areaMkt.id as string, x);
-    }
-    for (const [areaId, a] of areasResp) {
-      const pend = porArea.get(areaId);
-      if (!pend || jaAvisadas.has(areaId)) continue;
-      const link = `${siteUrl()}/eventos/${ev.id}/areas/${areaId}?setor=${pend[0].setor}`;
-      for (const r of a.responsaveis) {
-        itens.push({
-          tipo: "validacao_pendente", para: r, evento_id: ev.id, area_id: areaId,
-          vars: {
-            ...varsEvento(ev), area: a.area_nome, responsavel: primeiroNome(r.nome), pendentes: pend.length,
-            lista: pend.map((p) => `• ${p.nome ?? "—"}`).join("\n"), setor: rotuloSetor(pend[0].setor, ev.nomes_setores), link,
-          },
-          botao: { rotulo: "Validar lista", url: link },
-        });
-      }
-    }
-  }
-  return enviarModelo(itens);
-}
-
 // ---------------------------------------------------------------- lembretes automáticos
 /** Lembrete às áreas perto do prazo (uma vez por área) e da facial no D-2 e D-1. */
-export async function executarLembretes(): Promise<{ areas: ResultadoEnvio; facial: ResultadoEnvio; validacao: ResultadoEnvio; operacao: ResultadoEnvio }> {
+export async function executarLembretes(): Promise<{ areas: ResultadoEnvio; facial: ResultadoEnvio; operacao: ResultadoEnvio }> {
   const sb = await supabaseServico();
   const agora = Date.now();
   const { data: cfg } = await sb.from("config").select("valor").eq("chave", "lembrete_area_horas").maybeSingle();
@@ -412,7 +348,7 @@ export async function executarLembretes(): Promise<{ areas: ResultadoEnvio; faci
     const r = await avisarOperacaoLista(ev.id);
     operacao.enviados += r.enviados; operacao.simulados += r.simulados; operacao.falhas += r.falhas; operacao.erros.push(...r.erros);
   }
-  return { areas: await enviarModelo(itensAreas), facial: await enviarModelo(itensFacial), validacao: await avisarValidacaoPendente(), operacao };
+  return { areas: await enviarModelo(itensAreas), facial: await enviarModelo(itensFacial), operacao };
 }
 
 /** Depois de qualquer aprovação no evento: avisa por e-mail quem foi aprovado e ainda não recebeu o passo a passo. */
@@ -443,7 +379,7 @@ export const GRUPOS_CAMAROTE: { id: GrupoCamarote; rotulo: string; quando: strin
   { id: "gestor", rotulo: "Gestores", quando: "Só quando a Diretoria não for usar." },
 ];
 
-/** Para onde os pedidos de camarote vão (o remetente do sistema é "não responda"). */
+/** Para onde os pedidos de camarote vão (o botão do e-mail abre uma mensagem para cá). */
 async function contatoCamarote() {
   const { data } = await (await supabaseServico()).from("config").select("valor").eq("chave", "contato_camarote").maybeSingle();
   const c = (data?.valor ?? {}) as { email?: string; whatsapp?: string };
@@ -484,7 +420,7 @@ export async function enviosCamarote(evento: string) {
 // ---------------------------------------------------------------- operação do camarote
 const STATUS_CONFIRMADO = ["aprovado", "facial_pendente", "facial_ok", "enviado", "confirmado", "presente"];
 
-async function perfisPorPapel(papeis: string[]) {
+export async function perfisPorPapel(papeis: string[]) {
   const { data } = await (await supabaseServico()).from("perfis").select("nome, email, papel").in("papel", papeis).eq("ativo", true);
   return (data ?? []) as { nome: string; email: string; papel: string }[];
 }
@@ -674,7 +610,32 @@ export async function executarResumoMarketing(agora = Date.now()): Promise<Resul
   return total;
 }
 
-async function enviarResumoMarketing(ev: EventoVars, tipo: "resumo_marketing" | "resumo_marketing_final", para: { nome: string; email: string }[]): Promise<ResultadoEnvio> {
+/** Lembrete aos Admins 48h antes de cada jogo/evento, com os mesmos números do resumo ao Marketing. */
+export async function executarLembreteAdmins(agora = Date.now()): Promise<ResultadoEnvio & { eventos: number }> {
+  const { deveLembrarAdmins } = await import("@/lib/resumo-marketing");
+  const sb = await supabaseServico();
+  const total: ResultadoEnvio & { eventos: number } = { enviados: 0, simulados: 0, falhas: 0, erros: [], eventos: 0 };
+  const { data: evs } = await sb.from("eventos")
+    .select("id, titulo, inicio, abertura_portoes, prazo_solicitacao, prazo_validacao, exige_facial, tipo, ingressos_digitais, resgate_unico, orientacoes_convidado, nomes_setores, status")
+    .in("status", ["aberto", "fechado"])
+    .gt("inicio", new Date(agora).toISOString())
+    .lte("inicio", new Date(agora + 48 * 3600e3).toISOString());
+  const eventos = (evs ?? []) as EventoVars[];
+  if (!eventos.length) return total;
+  const para = await perfisPorPapel(["admin"]);
+  if (!para.length) return total;
+  for (const ev of eventos) {
+    const { data: ja } = await sb.from("envios").select("id").eq("evento_id", ev.id).eq("tipo", "lembrete_admin").neq("status", "falhou").limit(1);
+    if (!deveLembrarAdmins(ev.inicio, agora, !!ja?.length)) continue;
+    const r = await enviarResumoMarketing(ev, "lembrete_admin", para, `${siteUrl()}/eventos/${ev.id}`);
+    total.eventos++;
+    total.enviados += r.enviados; total.simulados += r.simulados; total.falhas += r.falhas; total.erros.push(...r.erros);
+  }
+  return total;
+}
+
+/** Resumo com os números do jogo (Marketing 36h/24h e lembrete dos Admins 48h). */
+async function enviarResumoMarketing(ev: EventoVars, tipo: "resumo_marketing" | "resumo_marketing_final" | "lembrete_admin", para: { nome: string; email: string }[], link = `${siteUrl()}/eventos/${ev.id}/painel`): Promise<ResultadoEnvio> {
   const { contarSetor } = await import("@/lib/contagem");
   const { textoSetores, textoSemPedido } = await import("@/lib/resumo-marketing");
   const sb = await supabaseServico();
@@ -712,10 +673,9 @@ async function enviarResumoMarketing(ev: EventoVars, tipo: "resumo_marketing" | 
     sem_pedido: textoSemPedido(areas),
     pendente_facial: blocos.reduce((n, b) => n + b.c.facial, 0),
   };
-  const link = `${siteUrl()}/eventos/${ev.id}/painel`;
   return enviarModelo(para.map((p) => ({
     tipo, para: { nome: p.nome, email: p.email }, evento_id: ev.id,
     vars: { ...vars, nome: primeiroNome(p.nome) },
-    botao: { rotulo: "Abrir o painel do jogo", url: link },
+    botao: { rotulo: tipo === "lembrete_admin" ? "Abrir o evento" : "Abrir o painel do jogo", url: link },
   })));
 }

@@ -75,7 +75,7 @@ export default async function Areas() {
         </div>
         <FormAcao acao={salvarContatoPedidosCamarote} rotulo="Salvar contato" variante="secundario" limparAoConcluir={false}
           className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end sm:space-y-0">
-          <Campo rotulo="Pedidos do camarote vão para (e-mail)" dica="O e-mail do sistema é “não responda”: o botão do e-mail abre uma mensagem para cá.">
+          <Campo rotulo="Pedidos do camarote vão para (e-mail)" dica="O botão “Pedir lugares no camarote” do e-mail abre uma mensagem para cá (respostas ao e-mail vão para a caixa de ingressos).">
             <Entrada name="email" type="email" defaultValue={pedidosCamarote.email ?? ""} placeholder="marketing@mrv.com.br" />
           </Campo>
           <Campo rotulo="ou WhatsApp"><Entrada name="whatsapp" defaultValue={pedidosCamarote.whatsapp ?? ""} placeholder="(31) 9…" inputMode="tel" /></Campo>

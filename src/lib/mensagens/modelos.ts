@@ -36,9 +36,9 @@ export const VARIAVEIS: Record<string, string> = {
   manutencao: "Manutenção e pendências (relatório da operação)",
   problemas: "Itens com problema nos check-lists",
   bebidas: "Consumo de bebidas no jogo",
-  numeros: "Números de cada setor, iguais aos do Painel do jogo (resumo ao Marketing)",
-  sem_pedido: "Áreas com cota que ainda não pediram nenhum ingresso (resumo ao Marketing)",
-  pendente_facial: "Quantos convidados ainda estão com a facial pendente (resumo ao Marketing)",
+  numeros: "Números de cada setor, iguais aos do Painel do jogo (resumo ao Marketing e lembrete aos Admins)",
+  sem_pedido: "Áreas com cota que ainda não pediram nenhum ingresso (resumo ao Marketing e lembrete aos Admins)",
+  pendente_facial: "Quantos convidados ainda estão com a facial pendente (resumo ao Marketing e lembrete aos Admins)",
 };
 
 /** Exemplo usado na prévia do editor. */
