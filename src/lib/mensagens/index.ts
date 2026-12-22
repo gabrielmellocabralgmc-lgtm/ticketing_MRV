@@ -8,6 +8,8 @@ export interface Mensagem {
   para: { nome: string; celular?: string | null; email?: string | null };
   /** Em cópia (só no e-mail). */
   cc?: string[];
+  /** Endereço de resposta único deste e-mail (a resposta entra no painel de Dúvidas), além da caixa de ingressos. */
+  responderTambem?: string | null;
   assunto: string;
   texto: string;
   html?: string;

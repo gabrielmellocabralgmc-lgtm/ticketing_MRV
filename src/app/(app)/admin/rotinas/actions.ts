@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { falha, type Resultado } from "@/lib/erros";
-import { enviarModelo, perfisPorPapel, resumoEnvio } from "@/lib/mensagens/envio";
+import { cateringAntesDe, enviarModelo, perfisPorPapel, resumoEnvio } from "@/lib/mensagens/envio";
 import { EXEMPLO } from "@/lib/mensagens/modelos";
 import { separarEmails } from "@/lib/rotinas";
 import { exigirAdmin } from "@/lib/sessao";
@@ -64,7 +64,9 @@ export async function testarLembrete(titulo: string, texto: string): Promise<Res
   if (!titulo.trim() || !texto.trim()) return { ok: false, erro: "Preencha o título e o texto." };
   const para = (await perfisPorPapel(["admin"])).map((a) => ({ nome: a.nome, email: a.email }));
   if (!para.some((p) => p.email.toLowerCase() === s.email.toLowerCase())) para.push({ nome: s.nome, email: s.email });
-  const r = await enviarModelo(para.map((p) => ({ tipo: "teste", para: p, vars: EXEMPLO })),
+  // {{catering}} no teste: a conta real, com base no último jogo que já aconteceu
+  const vars = texto.includes("{{catering}}") ? { ...EXEMPLO, catering: await cateringAntesDe(new Date().toISOString()) } : EXEMPLO;
+  const r = await enviarModelo(para.map((p) => ({ tipo: "teste", para: p, vars })),
     { autor: s.userId, modelo: { assunto: `[TESTE] ${titulo.trim()} · {{jogo}} ({{quando}})`, corpo: texto } });
   return r.falhas ? { ok: false, erro: r.erros.join("; ") } : { ok: true, mensagem: `Teste para ${para.length} Admin(s): ${resumoEnvio(r)}.` };
 }

@@ -41,7 +41,10 @@ export function canalEmail(opcoes: { apiKey?: string; remetente?: string; respon
           text: m.texto,
           html: m.html ?? htmlDoTexto(m),
           ...(m.anexos?.length ? { attachments: m.anexos.map((a) => ({ filename: a.nome, content: a.base64 })) } : {}),
-          ...(responderPara ? { reply_to: responderPara } : {}),
+          // "Responder" vai para a caixa de ingressos e, se houver, para o endereço único que leva a
+          // resposta ao painel de Dúvidas
+          ...(m.responderTambem ? { reply_to: [m.responderTambem, ...(responderPara ? [responderPara] : [])] }
+            : responderPara ? { reply_to: responderPara } : {}),
         }),
       });
       if (!r.ok) return { ok: false, erro: `Resend ${r.status}: ${await r.text()}` };

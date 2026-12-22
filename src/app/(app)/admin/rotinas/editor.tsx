@@ -134,7 +134,7 @@ function FormLembrete({ l, aoFechar }: { l?: LembreteEquipe; aoFechar: () => voi
       <label className="block text-sm"><span className="font-semibold">Texto</span>
         <AreaTexto rows={4} value={d.texto} onChange={(e) => setD({ ...d, texto: e.target.value })} className="mt-1"
           placeholder="Ex.: Lembrete: enviar a credencial do {{jogo}} ({{quando}})." />
-        <span className="text-xs text-cinza">Dá para usar {"{{jogo}}"}, {"{{quando}}"}, {"{{data}}"}, {"{{portoes}}"} e {"{{prazo}}"}.</span>
+        <span className="text-xs text-cinza">Dá para usar {"{{jogo}}"}, {"{{quando}}"}, {"{{data}}"}, {"{{portoes}}"}, {"{{prazo}}"} e {"{{catering}}"} (sugestão de pedido de bebidas: pedido no último jogo − o que sobrou, pelo check-list do camarote).</span>
       </label>
       <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto]">
         <label className="text-sm"><span className="font-semibold">Para (opcional)</span>

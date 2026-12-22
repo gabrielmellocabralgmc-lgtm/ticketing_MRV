@@ -6,6 +6,7 @@ import { canalEmail } from "@/lib/mensagens/email";
 import { htmlEmail } from "@/lib/mensagens/modelos";
 import { linkTorcedor, siteUrl } from "@/lib/mensagens";
 import { supabaseServico } from "@/lib/supabase/server";
+import { criarEnderecoResposta } from "@/lib/mensagens/respostas";
 
 /** Caixa operacional da equipe de ingressos: recebe os avisos de dúvida e as respostas aos e-mails. */
 export const EMAIL_OPERACIONAL = () => process.env.EMAIL_OPERACIONAL || "ingresso.mrv@weareact3.com";
@@ -145,12 +146,17 @@ async function linkDaConversa(d: Duvida) {
 
 const contexto = (d: DuvidaCompleta) => [d.evento_titulo, d.area_nome, d.autor_tipo === "convidado" ? `convidado ${d.autor_nome}` : d.autor_nome].filter(Boolean).join(" · ");
 
-async function enviar(para: { nome: string; email: string }, assunto: string, texto: string, botao: { rotulo: string; url: string }) {
+async function enviar(para: { nome: string; email: string }, assunto: string, texto: string, botao: { rotulo: string; url: string }, conversa?: DuvidaCompleta) {
   if (!process.env.RESEND_API_KEY || ficticio(para.email)) {
     console.log(`[duvidas] (sem envio real) para ${para.email}: ${assunto}`);
     return;
   }
-  const r = await canalEmail({ responderPara: EMAIL_OPERACIONAL() }).enviar({ para, assunto, texto: `${texto}\n\n${botao.url}`, html: htmlEmail(texto, { botao }) });
+  // aviso a quem está na conversa: responder o e-mail continua a mesma conversa
+  const responderTambem = conversa ? await criarEnderecoResposta({
+    tipo: "duvida", para_email: para.email, para_nome: para.nome, evento_id: conversa.evento_id,
+    area_id: conversa.area_id, ingresso_id: conversa.ingresso_id, duvida_id: conversa.id,
+  }) : null;
+  const r = await canalEmail({ responderPara: EMAIL_OPERACIONAL() }).enviar({ para, assunto, responderTambem, texto: `${texto}\n\n${botao.url}`, html: htmlEmail(texto, { botao }) });
   if (!r.ok) console.error(`[duvidas] e-mail para ${para.email} falhou: ${r.erro}`);
 }
 
@@ -173,15 +179,15 @@ async function avisarAutor(d: DuvidaCompleta, msg: string) {
     const link = await linkDaConversa(d);
     for (const p of await responsaveisDaArea(d.area_id)) {
       await enviar(p, `${primeira ? "Mensagem" : "Nova mensagem"} da equipe de ingressos · ${d.evento_titulo}`,
-        `Olá, ${p.nome.split(" ")[0]}!\n\nA equipe de ingressos MRV ${primeira ? "mandou uma mensagem" : "escreveu de novo"} para a área ${d.area_nome ?? ""} sobre ${d.evento_titulo}:\n\n“${msg}”\n\nPara responder, use o botão abaixo (a conversa fica na lista da sua área).`,
-        { rotulo: "Ver e responder", url: link });
+        `Olá, ${p.nome.split(" ")[0]}!\n\nA equipe de ingressos MRV ${primeira ? "mandou uma mensagem" : "escreveu de novo"} para a área ${d.area_nome ?? ""} sobre ${d.evento_titulo}:\n\n“${msg}”\n\nPara responder, responda este e-mail ou use o botão abaixo (a conversa fica na lista da sua área).`,
+        { rotulo: "Ver e responder", url: link }, d);
     }
     return;
   }
   if (!d.autor_email) return;
   await enviar({ nome: d.autor_nome, email: d.autor_email }, `Resposta da equipe de ingressos · ${d.evento_titulo}`,
-    `Olá, ${d.autor_nome.split(" ")[0]}!\n\nA equipe de ingressos MRV respondeu a sua dúvida sobre ${d.evento_titulo}:\n\n“${msg}”\n\nSe precisar, continue a conversa pelo botão abaixo.`,
-    { rotulo: "Ver a conversa", url: await linkDaConversa(d) });
+    `Olá, ${d.autor_nome.split(" ")[0]}!\n\nA equipe de ingressos MRV respondeu a sua dúvida sobre ${d.evento_titulo}:\n\n“${msg}”\n\nSe precisar, é só responder este e-mail ou continuar pelo botão abaixo.`,
+    { rotulo: "Ver a conversa", url: await linkDaConversa(d) }, d);
 }
 
 /** A área cancelou um ingresso que já tinha sido enviado: a equipe cancela também no sistema do Atlético. */

@@ -4,7 +4,7 @@ import { COOKIE_DEMO, MODO_DEMO } from "@/lib/demo/constantes";
 
 // Manda para /login quem não tem sessão nas áreas internas. A assinatura do cookie é conferida
 // no servidor a cada acesso ao banco (src/lib/supabase/server.ts): cookie falso não lê nada.
-const PUBLICAS = ["/login", "/auth", "/i/", "/img/", "/api/cron", "/api/saude"];
+const PUBLICAS = ["/login", "/auth", "/i/", "/img/", "/api/cron", "/api/saude", "/api/email/recebido"];
 
 export async function middleware(request: NextRequest) {
   const caminho = request.nextUrl.pathname;

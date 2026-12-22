@@ -11,6 +11,7 @@ import { htmlEmail, preencher } from "@/lib/mensagens/modelos";
 import { supabaseServico } from "@/lib/supabase/server";
 import { rotuloSetor, type NomesSetores, type Setor, type StatusIngresso } from "@/lib/tipos";
 import { ccPara, rotinaDe, type Rotina } from "@/lib/rotinas";
+import { criarEnderecoResposta } from "@/lib/mensagens/respostas";
 
 export type Vars = Record<string, string | number | null | undefined>;
 
@@ -91,7 +92,11 @@ export async function enviarModelo(itens: ItemEnvio[], opcoes: {
         capaUrl: capa ? `${siteUrl()}${capa}` : undefined, mapaUrl: mapa ? `${siteUrl()}${mapa}` : undefined,
         duvida: { url: duvidaUrl },
       });
-      const r = await canal.enviar({ para: { nome: item.para.nome ?? "", email: item.para.email }, cc, assunto, texto, html, anexos: opcoes.anexos });
+      const responderTambem = opcoes.modelo ? null : await criarEnderecoResposta({
+        tipo: item.tipo, para_email: item.para.email, para_nome: item.para.nome,
+        evento_id: item.evento_id, area_id: item.area_id, ingresso_id: item.ingresso_id,
+      });
+      const r = await canal.enviar({ para: { nome: item.para.nome ?? "", email: item.para.email }, cc, responderTambem, assunto, texto, html, anexos: opcoes.anexos });
       status = r.ok ? "enviado" : "falhou";
       erro = r.ok ? null : r.erro ?? "erro";
     }
@@ -707,10 +712,29 @@ export async function executarLembretesEquipe(agora = Date.now()): Promise<Resul
   return total;
 }
 
+/** {{catering}}: sugestão de pedido de bebidas (pedido no último jogo antes de `inicio` − o que sobrou). */
+export async function cateringAntesDe(inicio: string): Promise<string> {
+  const { calcularCatering, textoCatering } = await import("@/lib/catering");
+  const sb = await supabaseServico();
+  const [{ data: bebs }, { data: anteriores }] = await Promise.all([
+    sb.from("op_bebidas").select("id, nome, unidade").eq("ativo", true).order("ordem"),
+    sb.from("eventos").select("id, titulo, inicio").lt("inicio", inicio).order("inicio", { ascending: false }).limit(30),
+  ]);
+  const evs = (anteriores ?? []) as { id: string; titulo: string; inicio: string }[];
+  const { data: conts } = evs.length
+    ? await sb.from("op_bebidas_jogo").select("evento_id, bebida_id, contratado, contagem_final").in("evento_id", evs.map((e) => e.id))
+    : { data: [] };
+  const porId = new Map(evs.map((e) => [e.id, e]));
+  const contagens = ((conts ?? []) as { evento_id: string; bebida_id: string; contratado: number | null; contagem_final: number | null }[])
+    .map((c) => ({ ...c, inicio: porId.get(c.evento_id)!.inicio, titulo: porId.get(c.evento_id)!.titulo }));
+  return textoCatering(calcularCatering((bebs ?? []) as { id: string; nome: string; unidade: string }[], contagens));
+}
+
 /** Manda um lembrete da equipe para um evento (também usado pelo botão "Enviar teste"). */
 export async function enviarLembreteEquipe(l: Pick<LembreteEquipe, "id" | "titulo" | "texto" | "para">, ev: EventoVars, opcoes: { autor?: string | null; teste?: boolean } = {}): Promise<ResultadoEnvio> {
   const destinos = (l.para.length ? l.para : [caixaIngressos()]).map((email) => ({ nome: "Equipe de ingressos", email }));
   const vars: Vars = { ...varsEvento(ev), nome: "equipe" };
+  if (l.texto.includes("{{catering}}")) vars.catering = await cateringAntesDe(ev.inicio);
   const assunto = `${opcoes.teste ? "[TESTE] " : ""}${l.titulo} · {{jogo}} ({{quando}})`;
   return enviarModelo(destinos.map((p) => ({
     tipo: opcoes.teste ? "teste" : `lembrete_equipe:${l.id}`, para: p, evento_id: opcoes.teste ? null : ev.id, vars,
