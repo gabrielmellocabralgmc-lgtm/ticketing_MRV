@@ -60,10 +60,19 @@ const passaFiltro = (f: Filtro, l: LinhaGeral, acoes: Acoes) =>
         : statusDe(l, acoes).rotulo === f.slice("status:".length);
 
 export function ListaGeral({ linhas, acoes }: { linhas: LinhaGeral[]; acoes: Acoes }) {
-  const [filtroEscolhido, setFiltro] = useState<Filtro>("ativos");
-  const [area, setArea] = useState("");
-  const [busca, setBusca] = useState("");
-  const [ordem, setOrdem] = useState<Ordem>("area");
+  const [filtroEscolhido, setFiltroEscolhido] = useState<Filtro>("ativos");
+  const [area, setAreaEscolhida] = useState("");
+  const [busca, setBuscaDigitada] = useState("");
+  const [ordem, setOrdemEscolhida] = useState<Ordem>("area");
+  // Linhas em que alguém clicou (Enviar, Facial OK…): ficam no mesmo lugar, com o status novo, mesmo que
+  // não passem mais no filtro, para a lista não "pular". Guarda o status de antes (para a ordem por status).
+  // Volta ao normal quando muda o filtro, a área, a busca ou a ordem.
+  const [mantidos, setMantidos] = useState<Map<string, StatusIngresso>>(new Map());
+  const soltar = () => setMantidos((m) => (m.size ? new Map() : m));
+  const setFiltro = (f: Filtro) => { soltar(); setFiltroEscolhido(f); };
+  const setArea = (a: string) => { soltar(); setAreaEscolhida(a); };
+  const setBusca = (b: string) => { soltar(); setBuscaDigitada(b); };
+  const setOrdem = (o: Ordem) => { soltar(); setOrdemEscolhida(o); };
   const [retorno, setRetorno] = useState<{ ok: boolean; msg: string } | null>(null);
   const [pendente, iniciar] = useTransition();
 
@@ -81,6 +90,7 @@ export function ListaGeral({ linhas, acoes }: { linhas: LinhaGeral[]; acoes: Aco
     return true;
   });
   const conta = (f: Filtro) => base.filter((l) => passaFiltro(f, l, acoes)).length;
+  const passa = (f: Filtro, l: LinhaGeral) => passaFiltro(f, l, acoes) || mantidos.has(l.id);
   // um filtro por status que aparece no evento (todas as áreas), na ordem do processo
   const porStatus = new Map<string, number>();
   for (const l of linhas) {
@@ -95,14 +105,18 @@ export function ListaGeral({ linhas, acoes }: { linhas: LinhaGeral[]; acoes: Aco
     ...(conta("sem_nome") > 0 ? [{ id: "sem_nome" as Filtro, rotulo: "Nome a informar" }] : []),
     { id: "todos", rotulo: "Tudo" },
   ];
-  // o status escolhido sumiu (ex.: todos foram enviados): volta para "Todos ativos"
+  // o status escolhido sumiu (ex.: todos foram enviados): volta para "Todos ativos" — mas não enquanto
+  // houver linhas mantidas no lugar (o chip continua aparecendo, com 0)
+  if (!chips.some((c) => c.id === filtroEscolhido) && mantidos.size && filtroEscolhido.startsWith("status:"))
+    chips.splice(chips.length - 1, 0, { id: filtroEscolhido, rotulo: filtroEscolhido.slice("status:".length) });
   const filtro: Filtro = chips.some((c) => c.id === filtroEscolhido) ? filtroEscolhido : "ativos";
-  const visiveis = base.filter((l) => passaFiltro(filtro, l, acoes));
+  const visiveis = base.filter((l) => passa(filtro, l));
 
   const rodar = (l: LinhaGeral, f: (ids: string[]) => Promise<Resultado>, confirmar?: string) => {
     if (confirmar && !confirm(confirmar)) return;
     iniciar(async () => {
       const r = await f([l.id]);
+      if (r.ok) setMantidos((m) => new Map(m).set(l.id, m.get(l.id) ?? l.status));
       setRetorno(r.ok ? { ok: true, msg: `${l.nome}: ${r.mensagem}` } : { ok: false, msg: r.erro });
     });
   };
@@ -145,21 +159,23 @@ export function ListaGeral({ linhas, acoes }: { linhas: LinhaGeral[]; acoes: Aco
 
       {setores.map((s) => (
         <TabelaSetor key={s} setor={s} todas={base.filter((l) => l.setor === s)} linhas={visiveis.filter((l) => l.setor === s)}
-          ordem={ordem} nomesPorId={nomesPorId} pendente={pendente} acoes={acoes} rodar={rodar} />
+          ordem={ordem} mantidos={mantidos} nomesPorId={nomesPorId} pendente={pendente} acoes={acoes} rodar={rodar} />
       ))}
       <p className="text-xs text-cinza">Passe o mouse no nome para ver de quem é convidado, a indicação e quando foi enviado. Clique no CPF para copiar só os números (fica registrado na auditoria).</p>
     </div>
   );
 }
 
-function TabelaSetor({ setor, todas, linhas, ordem, nomesPorId, pendente, acoes, rodar }: {
-  setor: Setor; todas: LinhaGeral[]; linhas: LinhaGeral[]; ordem: Ordem; nomesPorId: Map<string, string | null>;
+function TabelaSetor({ setor, todas, linhas, ordem, mantidos, nomesPorId, pendente, acoes, rodar }: {
+  setor: Setor; todas: LinhaGeral[]; linhas: LinhaGeral[]; ordem: Ordem; mantidos: Map<string, StatusIngresso>; nomesPorId: Map<string, string | null>;
   pendente: boolean; acoes: Acoes; rodar: (l: LinhaGeral, f: (ids: string[]) => Promise<Resultado>, confirmar?: string) => void;
 }) {
   const [copiado, setCopiado] = useState<string | null>(null);
   const ordenadas = [...linhas];
   if (ordem === "nome") ordenadas.sort((a, b) => (a.nome ?? "").localeCompare(b.nome ?? "", "pt-BR"));
-  if (ordem === "status") ordenadas.sort((a, b) => a.status.localeCompare(b.status));
+  // na ordem por status vale o status de antes do clique, para a linha não mudar de lugar
+  const st = (l: LinhaGeral) => mantidos.get(l.id) ?? l.status;
+  if (ordem === "status") ordenadas.sort((a, b) => st(a).localeCompare(st(b)));
   const ocupados = todas.filter((l) => !["cancelado", "recusado", "convite_expirado", "lista_espera"].includes(l.status)).length;
   const reservas = todas.filter((l) => l.status === "reservado").length;
   const enviados = todas.filter((l) => ENVIADO.includes(l.status)).length;
