@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { Escudo } from "@/components/jogo";
 import { BotaoLink, Selo, Titulo, Vazio } from "@/components/ui";
 import { CHAVE_ESCUDO_ATLETICO, chaveEscudoAdversario, imagensDisponiveis } from "@/lib/imagens";
+import { anoEscolhido, anosDisponiveis, limitesAno } from "@/lib/anos";
 import { dataLonga, dataHora } from "@/lib/formato";
 import { exigirSessao } from "@/lib/sessao";
 import { supabaseServidor } from "@/lib/supabase/server";
@@ -13,12 +14,22 @@ import { AcoesEvento } from "./acoes-evento";
 
 export const metadata: Metadata = { title: "Eventos" };
 
-export default async function Eventos() {
+export default async function Eventos({ searchParams }: { searchParams: Promise<{ ano?: string }> }) {
   const s = await exigirSessao();
   if (s.papel === "operacao") redirect("/operacao");
   const supabase = await supabaseServidor();
-  const { data } = await supabase.from("eventos").select("*").order("inicio", { ascending: false }).limit(60);
-  const eventos = ((data ?? []) as Evento[]).filter((e) => s.staff || e.status !== "rascunho");
+  // Próximos: todos. Anteriores: só os do ano escolhido (padrão: o ano corrente; os outros ficam no histórico)
+  const corte = new Date(Date.now() - 6 * 3600e3).toISOString();
+  const ano = anoEscolhido((await searchParams).ano);
+  const { desde, ate } = limitesAno(ano);
+  const [{ data: futuros }, { data: doAno }, { data: inicios }] = await Promise.all([
+    supabase.from("eventos").select("*").gte("inicio", corte).order("inicio", { ascending: false }),
+    supabase.from("eventos").select("*").lt("inicio", corte < ate ? corte : ate).gte("inicio", desde).order("inicio", { ascending: false }),
+    supabase.from("eventos").select("inicio, status").lt("inicio", corte),
+  ]);
+  const visivel = (e: Pick<Evento, "status">) => s.staff || e.status !== "rascunho";
+  const anos = anosDisponiveis(((inicios ?? []) as Pick<Evento, "inicio" | "status">[]).filter(visivel).map((e) => e.inicio));
+  const eventos = [...((futuros ?? []) as Evento[]), ...((doAno ?? []) as Evento[])].filter(visivel);
   // Admin e Marketing: total de cada setor + tabelinha por área; responsável, só a cota das próprias áreas
   type Linha = { setor: Setor; rotulo: string; ocupados: number; capacidade: number; em_espera: number };
   type LinhaArea = { setor: Setor; area_nome: string; cota: number; ocupados: number; em_espera: number };
@@ -41,9 +52,8 @@ export default async function Eventos() {
     }),
   );
   const porEvento = Object.fromEntries(resumos);
-  const agora = Date.now();
-  const proximos = eventos.filter((e) => new Date(e.inicio).getTime() >= agora - 6 * 3600e3).reverse();
-  const passados = eventos.filter((e) => new Date(e.inicio).getTime() < agora - 6 * 3600e3);
+  const proximos = eventos.filter((e) => e.inicio >= corte).reverse();
+  const passados = eventos.filter((e) => e.inicio < corte);
 
   const img = await imagensDisponiveis();
   const admin = s.papel === "admin";
@@ -121,10 +131,20 @@ export default async function Eventos() {
       </Titulo>
       <h2 className="mb-3 font-display text-[13px] font-bold tracking-[0.08em] text-cinza">PRÓXIMOS</h2>
       <Cards itens={proximos} />
-      {passados.length > 0 && (
+      {(passados.length > 0 || anos.length > 1) && (
         <>
-          <h2 className="mt-10 mb-3 font-display text-[13px] font-bold tracking-[0.08em] text-cinza">ANTERIORES</h2>
-          <Linhas itens={passados} />
+          <div className="mt-10 mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-[13px] font-bold tracking-[0.08em] text-cinza">ANTERIORES · {ano}</h2>
+            {anos.length > 1 && (
+              <nav className="flex flex-wrap gap-1" aria-label="Ano">
+                {anos.map((a) => (
+                  <Link key={a} href={`/eventos?ano=${a}`} aria-current={a === ano ? "page" : undefined}
+                    className={clsx("rounded-full px-3 py-1 text-sm font-semibold", a === ano ? "bg-mrv-700 text-white" : "bg-white text-mrv-700 ring-1 ring-borda")}>{a}</Link>
+                ))}
+              </nav>
+            )}
+          </div>
+          {passados.length > 0 ? <Linhas itens={passados} /> : <Vazio>Nenhum evento realizado em {ano} ainda.</Vazio>}
         </>
       )}
     </>

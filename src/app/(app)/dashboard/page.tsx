@@ -5,6 +5,7 @@ import { Escudo } from "@/components/jogo";
 import { Cartao, Selo, Titulo, Vazio } from "@/components/ui";
 import { dataHora, dataLonga } from "@/lib/formato";
 import { CHAVE_ESCUDO_ATLETICO, chaveEscudoAdversario, imagensDisponiveis } from "@/lib/imagens";
+import { anoDe, anosDisponiveis, limitesAno } from "@/lib/anos";
 import { exigirStaff } from "@/lib/sessao";
 import { supabaseServidor } from "@/lib/supabase/server";
 import { rotuloSetorCurto, type NomesSetores, type Setor } from "@/lib/tipos";
@@ -50,14 +51,19 @@ const ETAPAS: { chave: keyof SetorDash; rotulo: string }[] = [
 export default async function Dashboard({ searchParams }: { searchParams: Promise<{ periodo?: string }> }) {
   await exigirStaff();
   const { periodo: p } = await searchParams;
-  const periodo = (p && p in PERIODOS ? p : "6") as keyof typeof PERIODOS;
-  const desde = new Date(Date.now() - Number(periodo) * 30.4 * 24 * 3600e3).toISOString();
   const supabase = await supabaseServidor();
+  // Período: um ano fechado (padrão: o ano corrente, que começa do zero) ou os últimos 3/6/12 meses
+  const { data: inicios } = await supabase.from("eventos").select("inicio").neq("status", "rascunho");
+  const anos = anosDisponiveis(((inicios ?? []) as { inicio: string }[]).filter((e) => new Date(e.inicio) < new Date()).map((e) => e.inicio));
+  const periodo = p && (p in PERIODOS || anos.includes(Number(p))) ? p : String(anoDe(new Date()));
+  const { desde, ate } = periodo in PERIODOS
+    ? { desde: new Date(Date.now() - Number(periodo) * 30.4 * 24 * 3600e3).toISOString(), ate: null }
+    : limitesAno(Number(periodo));
   const [{ data: dash }, { data: areas }, { data: pessoas }, { data: jogos }, img] = await Promise.all([
     supabase.rpc("dashboard_eventos"),
-    supabase.rpc("historico_areas", { p_desde: desde }),
-    supabase.rpc("historico_pessoas", { p_desde: desde, p_limite: 20 }),
-    supabase.rpc("historico_eventos", { p_desde: desde }),
+    supabase.rpc("historico_areas", { p_desde: desde, p_ate: ate }),
+    supabase.rpc("historico_pessoas", { p_desde: desde, p_limite: 20, p_ate: ate }),
+    supabase.rpc("historico_eventos", { p_desde: desde, p_ate: ate }),
     imagensDisponiveis(),
   ]);
   const eventos = ((dash ?? []) as { evento: EventoDash }[]).map((d) => d.evento);
@@ -141,8 +147,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
       <div className="mt-12 mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-display text-[13px] font-bold tracking-[0.08em] text-cinza">HISTÓRICO · JOGOS JÁ REALIZADOS</h2>
-        <nav className="flex gap-1" aria-label="Período">
-          {Object.entries(PERIODOS).map(([k, v]) => (
+        <nav className="flex flex-wrap gap-1" aria-label="Período">
+          {[...anos.map((a) => [String(a), String(a)] as const), ...Object.entries(PERIODOS)].map(([k, v]) => (
             <Link key={k} href={`?periodo=${k}`} aria-current={k === periodo ? "page" : undefined}
               className={clsx("rounded-full px-3 py-1 text-sm font-semibold", k === periodo ? "bg-mrv-700 text-white" : "bg-white text-mrv-700 ring-1 ring-borda")}>{v}</Link>
           ))}
